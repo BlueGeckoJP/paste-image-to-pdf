@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>画像をPDFに貼り付け</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #1a1a2e;
+      --surface: #16213e;
+      --surface2: #0f3460;
+      --accent: #e94560;
+      --text: #eaeaea;
+      --text-muted: #8892a4;
+      --border: #2a3a5c;
+      --hs: 10px; /* handle size */
+      --radius: 8px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ─── HEADER ─── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 10px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 16px; font-weight: 600; }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+
+    /* ─── BUTTONS ─── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border: none;
+      border-radius: var(--radius);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { opacity: 0.85; }
+    .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover { opacity: 0.8; }
+    .btn-ghost { background: transparent; color: var(--text-muted); border: 1px solid var(--border); }
+    .btn-ghost:hover { color: var(--text); border-color: var(--text-muted); }
+
+    /* ─── LAYOUT ─── */
+    main { display: flex; flex: 1; overflow: hidden; }
+
+    /* ─── SIDEBAR ─── */
+    .sidebar {
+      width: 220px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .sidebar-section { padding: 14px; border-bottom: 1px solid var(--border); }
+    .sidebar-section h3 {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    /* Image list */
+    #imageList { display: flex; flex-direction: column; gap: 6px; }
+    .image-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 12px;
+      transition: border-color .15s;
+    }
+    .image-item:hover { border-color: var(--border); }
+    .image-item.selected { border-color: var(--accent); background: rgba(233,69,96,.08); }
+    .image-item img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; flex-shrink: 0; }
+    .image-item-info { flex: 1; min-width: 0; }
+    .image-item-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .image-item-page { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+    .image-item-del {
+      background: none; border: none; color: var(--text-muted);
+      cursor: pointer; font-size: 14px; padding: 2px 4px; border-radius: 3px;
+    }
+    .image-item-del:hover { color: var(--accent); background: rgba(233,69,96,.15); }
+
+    /* Property panel */
+    .prop-row-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+    .prop-field label { font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 2px; }
+    .prop-input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 12px;
+      padding: 4px 6px;
+    }
+    .prop-input:focus { outline: none; border-color: var(--accent); }
+    .lock-row {
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 8px; font-size: 11px; color: var(--text-muted); cursor: pointer;
+    }
+    .opacity-row {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+    }
+    .opacity-row label { font-size: 11px; color: var(--text-muted); flex-shrink: 0; }
+    .opacity-row input[type=range] { flex: 1; accent-color: var(--accent); }
+    .opacity-row span { font-size: 11px; width: 30px; text-align: right; }
+
+    /* ─── CANVAS AREA ─── */
+    .canvas-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: #111827; }
+
+    .page-nav {
+      display: flex; align-items: center; justify-content: center;
+      gap: 12px; padding: 8px 16px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      font-size: 13px; flex-shrink: 0;
+    }
+    .page-nav span { color: var(--text-muted); }
+
+    /* Drop zone */
+    #dropZone {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px;
+      border: 2px dashed var(--border); margin: 32px; border-radius: 16px;
+      transition: border-color .2s, background .2s;
+    }
+    #dropZone.drag-over { border-color: var(--accent); background: rgba(233,69,96,.06); }
+    .drop-icon { font-size: 48px; opacity: .5; }
+    .drop-title { font-size: 18px; font-weight: 600; opacity: .8; }
+    .drop-sub { font-size: 13px; color: var(--text-muted); }
+
+    /* Viewport */
+    #viewport {
+      flex: 1; overflow: auto; display: none;
+      align-items: flex-start; justify-content: center; padding: 24px;
+    }
+
+    /* Stage */
+    #stage { position: relative; display: inline-block; box-shadow: 0 8px 40px rgba(0,0,0,.6); }
+    #pdfCanvas { display: block; }
+
+    /* Image overlay */
+    #imageOverlay { position: absolute; inset: 0; pointer-events: none; }
+
+    /* Drag-over highlight */
+    #viewport.img-drag-over #stage::after {
+      content: 'ここに画像をドロップ';
+      position: absolute; inset: 0;
+      background: rgba(233,69,96,.18);
+      border: 3px dashed var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px; font-weight: 700; color: var(--accent);
+      pointer-events: none; border-radius: 2px;
+    }
+
+    /* Placed image wrapper */
+    .placed-img {
+      position: absolute;
+      cursor: move;
+      user-select: none;
+      box-sizing: border-box;
+      border: 2px solid transparent;
+      pointer-events: all;
+    }
+    .placed-img:hover { border-color: rgba(233,69,96,.5); }
+    .placed-img.active { border-color: var(--accent); z-index: 100; }
+    .placed-img > img { width: 100%; height: 100%; object-fit: fill; display: block; pointer-events: none; }
+
+    /* Resize handles */
+    .rh {
+      position: absolute;
+      width: var(--hs); height: var(--hs);
+      background: #fff; border: 2px solid var(--accent); border-radius: 50%;
+      pointer-events: all;
+    }
+    .rh[data-d="nw"] { top: calc(var(--hs)/-2); left: calc(var(--hs)/-2); cursor: nw-resize; }
+    .rh[data-d="ne"] { top: calc(var(--hs)/-2); right: calc(var(--hs)/-2); cursor: ne-resize; }
+    .rh[data-d="sw"] { bottom: calc(var(--hs)/-2); left: calc(var(--hs)/-2); cursor: sw-resize; }
+    .rh[data-d="se"] { bottom: calc(var(--hs)/-2); right: calc(var(--hs)/-2); cursor: se-resize; }
+    .rh[data-d="n"]  { top: calc(var(--hs)/-2); left: 50%; transform: translateX(-50%); cursor: n-resize; }
+    .rh[data-d="s"]  { bottom: calc(var(--hs)/-2); left: 50%; transform: translateX(-50%); cursor: s-resize; }
+    .rh[data-d="w"]  { top: 50%; left: calc(var(--hs)/-2); transform: translateY(-50%); cursor: w-resize; }
+    .rh[data-d="e"]  { top: 50%; right: calc(var(--hs)/-2); transform: translateY(-50%); cursor: e-resize; }
+
+    /* Zoom controls */
+    .zoom-controls { display: flex; align-items: center; gap: 4px; }
+    .zoom-controls span { font-size: 12px; min-width: 40px; text-align: center; }
+
+    /* Toast */
+    #toast {
+      position: fixed; bottom: 24px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--surface2); color: var(--text);
+      padding: 10px 20px; border-radius: 8px; font-size: 13px;
+      border: 1px solid var(--border);
+      transition: transform .25s ease; pointer-events: none; z-index: 9999;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* Loading */
+    #loading {
+      display: none; position: fixed; inset: 0;
+      background: rgba(26,26,46,.75);
+      align-items: center; justify-content: center;
+      z-index: 1000; font-size: 16px; gap: 12px;
+    }
+    #loading.show { display: flex; }
+    .spinner {
+      width: 24px; height: 24px;
+      border: 3px solid var(--border); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .help-bar {
+      font-size: 10px;
+      color: var(--text-muted);
+      padding: 4px 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .help-bar kbd {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 1px 4px;
+      font-family: monospace;
+      font-size: 10px;
+    }
+    input[type=file] { display: none; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<div id="loading"><div class="spinner"></div><span id="loadingMsg">処理中...</span></div>
+<div id="toast"></div>
+<input type="file" id="pdfInput" accept=".pdf">
+<input type="file" id="imgInput" accept="image/*" multiple>
+
+<!-- ─── HEADER ─── -->
+<header>
+  <h1>📄 画像をPDFに貼り付け</h1>
+  <div class="header-actions">
+    <div class="zoom-controls">
+      <button class="btn btn-ghost" id="zoomOut" style="padding:5px 10px;">−</button>
+      <span id="zoomLabel">100%</span>
+      <button class="btn btn-ghost" id="zoomIn" style="padding:5px 10px;">＋</button>
+      <button class="btn btn-ghost" id="zoomFit" style="padding:5px 8px;font-size:11px;">FIT</button>
+    </div>
+    <button class="btn btn-secondary" id="addImgBtn" disabled>＋ 画像を追加</button>
+    <button class="btn btn-secondary" id="openPdfBtn">📂 PDFを開く</button>
+    <button class="btn btn-primary"   id="exportBtn"  disabled>⬇ PDFを出力</button>
+  </div>
+</header>
+
+<!-- ─── MAIN ─── -->
+<main>
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <h3>配置した画像</h3>
+      <div id="imageList"><p class="empty-msg">画像がありません</p></div>
+    </div>
+    <div class="sidebar-section" id="propPanel" style="display:none;">
+      <h3>プロパティ</h3>
+      <div class="prop-row-2col">
+        <div class="prop-field"><label>X 左から (pt)</label><input class="prop-input" type="number" id="propX" min="0" step="1"></div>
+        <div class="prop-field"><label>Y 上から (pt)</label><input class="prop-input" type="number" id="propY" min="0" step="1"></div>
+      </div>
+      <div class="prop-row-2col">
+        <div class="prop-field"><label>幅 (pt)</label><input class="prop-input" type="number" id="propW" min="5" step="1"></div>
+        <div class="prop-field"><label>高さ (pt)</label><input class="prop-input" type="number" id="propH" min="5" step="1"></div>
+      </div>
+      <label class="lock-row">
+        <input type="checkbox" id="lockAspect" checked>アスペクト比を固定
+      </label>
+      <div class="opacity-row">
+        <label>透明度</label>
+        <input type="range" id="opacitySlider" min="0" max="100" value="100">
+        <span id="opacityLabel">100%</span>
+      </div>
+      <button class="btn btn-ghost" id="deleteSelectedBtn" style="width:100%;justify-content:center;margin-top:4px;">🗑 削除</button>
+    </div>
+  </aside>
+
+  <div class="canvas-area">
+    <div class="page-nav" id="pageNav" style="display:none;">
+      <button class="btn btn-ghost" id="prevPage" style="padding:4px 12px;">◀</button>
+      <span id="pageInfo">1 / 1</span>
+      <button class="btn btn-ghost" id="nextPage" style="padding:4px 12px;">▶</button>
+    </div>
+    <div id="dropZone" style="cursor:pointer;" title="クリックしてPDFを開く">
+      <div class="drop-icon">📄</div>
+      <div class="drop-title">PDFをここにドロップ</div>
+      <div class="drop-sub">またはクリックして開く</div>
+    </div>
+    <div id="viewport">
+      <div id="stage">
+        <canvas id="pdfCanvas"></canvas>
+        <div id="imageOverlay"></div>
+      </div>
+    </div>
+    <div class="help-bar">
+      <span><kbd>Delete</kbd> 選択画像を削除</span>
+      <span><kbd>↑↓←→</kbd> 1pt移動</span>
+      <span><kbd>Shift+矢印</kbd> 10pt移動</span>
+      <span><kbd>Alt+←/→</kbd> ページ切り替え</span>
+      <span><kbd>Ctrl+ホイール</kbd> ズーム</span>
+    </div>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script type="module">
+'use strict';
+
+import * as pdfjsLib from 'https://unpkg.com/pdfjs-dist@5.4.624/build/pdf.min.mjs';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://unpkg.com/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs';
+
+/* ═══════════════════════════════════════════════════════════════
+   COORDINATE SYSTEM
+   ─────────────────────────────────────────────────────────────
+   img.rx, ry, rw, rh  →  ratio of PDF-point page dimensions (0-1)
+   Display pixel = ratio × baseW × scale    (where baseW = PDF-point width)
+
+   baseW / baseH = PDF page size in points (from PDF.js viewport at scale=1)
+   These are stored in state.baseW / state.baseH for the current page.
+   For export they are fetched per-page from PDF.js.
+═══════════════════════════════════════════════════════════════ */
+
+// ── State ──────────────────────────────────────────────────────
+const S = {
+  pdfDoc:      null,   // PDF.js
+  pdfRaw:      null,   // ArrayBuffer
+  currentPage: 1,
+  totalPages:  0,
+  scale:       1.0,
+  baseW:       0,      // PDF page points width  (at pdf.js scale=1)
+  baseH:       0,      // PDF page points height
+  // images: Map<id, {id,name,dataURL,natW,natH,page, rx,ry,rw,rh, opacity}>
+  images:      new Map(),
+  nextId:      1,
+  selectedId:  null,
+  rendering:   false,
+};
+
+// ── DOM ──────────────────────────────────────────────────────────
+const $   = id => document.getElementById(id);
+const dz  = $('dropZone');
+const vp  = $('viewport');
+const stg = $('stage');
+const cv  = $('pdfCanvas');
+const ov  = $('imageOverlay');
+const pni = $('pageInfo');
+
+// ── Helpers ───────────────────────────────────────────────────────
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const rnd   = v=>Math.round(v);
+
+let toastTimer;
+function toast(msg,ms=2500){
+  const el=$('toast'); el.textContent=msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),ms);
+}
+function showLoad(msg='処理中...'){$('loadingMsg').textContent=msg;$('loading').classList.add('show');}
+function hideLoad(){$('loading').classList.remove('show');}
+
+// Ratio ↔ display-pixel conversions (current scale)
+function r2px(r,dim){ return r * dim * S.scale; }
+function px2r(px,dim){ return px / (dim * S.scale); }
+
+// ── Load PDF ─────────────────────────────────────────────────────
+async function loadPDF(buf){
+  showLoad('PDFを読み込み中...');
+  try {
+    S.pdfRaw = buf.slice(0);
+    S.pdfDoc = await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
+    S.totalPages = S.pdfDoc.numPages;
+    S.currentPage = 1;
+    dz.style.display='none';
+    vp.style.display='flex';
+    $('pageNav').style.display = S.totalPages>1 ? 'flex' : 'none';
+    $('addImgBtn').disabled=false;
+    $('exportBtn').disabled=false;
+    await renderPage();
+    fitViewport();
+  } catch(e){ toast('PDFの読み込み失敗: '+e.message); }
+  finally { hideLoad(); }
+}
+
+// ── Render page ──────────────────────────────────────────────────
+async function renderPage(){
+  if(S.rendering) return;
+  S.rendering=true;
+  try {
+    const page = await S.pdfDoc.getPage(S.currentPage);
+    const vpBase  = page.getViewport({scale:1});
+    S.baseW = vpBase.width;
+    S.baseH = vpBase.height;
+    const vpScaled= page.getViewport({scale:S.scale});
+
+    cv.width  = vpScaled.width;
+    cv.height = vpScaled.height;
+    ov.style.width  = vpScaled.width+'px';
+    ov.style.height = vpScaled.height+'px';
+
+    await page.render({canvasContext:cv.getContext('2d'), viewport:vpScaled}).promise;
+
+    pni.textContent = `${S.currentPage} / ${S.totalPages}`;
+    $('prevPage').disabled = S.currentPage<=1;
+    $('nextPage').disabled = S.currentPage>=S.totalPages;
+    refreshOverlay();
+  } finally { S.rendering=false; }
+}
+
+// ── Zoom ─────────────────────────────────────────────────────────
+const ZOOM_STEPS=[0.25,0.33,0.5,0.67,0.75,1.0,1.25,1.5,2.0,2.5,3.0];
+
+function setScale(s){
+  S.scale=clamp(s,0.1,4.0);
+  $('zoomLabel').textContent=rnd(S.scale*100)+'%';
+  renderPage();
+}
+function fitViewport(){
+  if(!S.pdfDoc||!S.baseW) return;
+  const vpEl=$('viewport');
+  const fw=vpEl.clientWidth-48, fh=vpEl.clientHeight-48;
+  setScale(Math.min(fw/S.baseW, fh/S.baseH, 1.5));
+}
+
+$('zoomIn').addEventListener('click',()=>{
+  const nxt=ZOOM_STEPS.find(s=>s>S.scale+.01);
+  setScale(nxt||S.scale*1.25);
+});
+$('zoomOut').addEventListener('click',()=>{
+  const prv=[...ZOOM_STEPS].reverse().find(s=>s<S.scale-.01);
+  setScale(prv||S.scale/1.25);
+});
+$('zoomFit').addEventListener('click',fitViewport);
+vp.addEventListener('wheel',e=>{
+  if(!e.ctrlKey)return; e.preventDefault();
+  setScale(S.scale+(e.deltaY>0?-.1:.1));
+},{passive:false});
+
+// ── Overlay ───────────────────────────────────────────────────────
+function refreshOverlay(){
+  ov.innerHTML='';
+  S.images.forEach(img=>{
+    if(img.page===S.currentPage) makePlacedEl(img);
+  });
+}
+
+function makePlacedEl(img){
+  const el=document.createElement('div');
+  el.className='placed-img'+(img.id===S.selectedId?' active':'');
+  el.dataset.id=img.id;
+  applyElGeom(el,img);
+
+  const im=document.createElement('img');
+  im.src=img.dataURL; im.draggable=false;
+  el.appendChild(im);
+
+  // resize handles
+  ['nw','n','ne','e','se','s','sw','w'].forEach(d=>{
+    const h=document.createElement('div');
+    h.className='rh'; h.dataset.d=d;
+    el.appendChild(h);
+    h.addEventListener('mousedown',e=>startResize(e,img.id,d));
+  });
+
+  el.addEventListener('mousedown',e=>{
+    if(e.target.classList.contains('rh')) return;
+    startMove(e,img.id);
+  });
+  ov.appendChild(el);
+  img.el=el;
+}
+
+function applyElGeom(el,img){
+  el.style.left   = r2px(img.rx, S.baseW)+'px';
+  el.style.top    = r2px(img.ry, S.baseH)+'px';
+  el.style.width  = r2px(img.rw, S.baseW)+'px';
+  el.style.height = r2px(img.rh, S.baseH)+'px';
+  el.style.opacity= img.opacity;
+}
+
+function syncEl(id){
+  const img=S.images.get(id);
+  if(!img||!img.el) return;
+  applyElGeom(img.el, img);
+}
+
+function getEl(id){ return ov.querySelector(`[data-id="${id}"]`); }
+
+// ── Drag/Resize ───────────────────────────────────────────────────
+let drag=null;
+
+function startMove(e,id){
+  e.preventDefault(); selectImage(id);
+  const img=S.images.get(id);
+  drag={type:'move',id,
+    mx:e.clientX,my:e.clientY,
+    srx:img.rx,sry:img.ry};
+}
+
+function startResize(e,id,d){
+  e.preventDefault(); e.stopPropagation(); selectImage(id);
+  const img=S.images.get(id);
+  drag={type:'resize',id,d,
+    mx:e.clientX,my:e.clientY,
+    srx:img.rx,sry:img.ry,srw:img.rw,srh:img.rh};
+}
+
+document.addEventListener('mousemove',e=>{
+  if(!drag) return;
+  const img=S.images.get(drag.id);
+  const dpx=e.clientX-drag.mx, dpy=e.clientY-drag.my;
+  const drx=px2r(dpx,S.baseW),  dry=px2r(dpy,S.baseH);
+
+  if(drag.type==='move'){
+    img.rx=clamp(drag.srx+drx, 0, 1-img.rw);
+    img.ry=clamp(drag.sry+dry, 0, 1-img.rh);
+  } else {
+    doResize(img,drx,dry);
+  }
+  syncEl(drag.id);
+  updatePropPanel();
+});
+
+document.addEventListener('mouseup',()=>{
+  if(drag){ drag=null; updateSidebar(); }
+});
+
+function doResize(img,drx,dry){
+  const d=drag.d;
+  const lock=$('lockAspect').checked;
+  const ratio=img.natW/img.natH;
+  const MIN_R=5/Math.max(S.baseW,S.baseH); // ~5 px min
+  let nx=drag.srx,ny=drag.sry,nw=drag.srw,nh=drag.srh;
+
+  if(d.includes('e')) nw=Math.max(MIN_R, drag.srw+drx);
+  if(d.includes('s')) nh=Math.max(MIN_R, drag.srh+dry);
+  if(d.includes('w')){ nw=Math.max(MIN_R,drag.srw-drx); nx=drag.srx+drag.srw-nw; }
+  if(d.includes('n')){ nh=Math.max(MIN_R,drag.srh-dry); ny=drag.sry+drag.srh-nh; }
+
+  if(lock){
+    const ratioH=ratio*(S.baseW/S.baseH); // ratio in "rw/rh" space
+    if(d==='n'||d==='s') nw=nh*ratioH;
+    else if(d==='e'||d==='w') nh=nw/ratioH;
+    else {
+      if(Math.abs(drx)>Math.abs(dry)) nh=nw/ratioH; else nw=nh*ratioH;
+      if(d.includes('n')) ny=drag.sry+drag.srh-nh;
+      if(d.includes('w')) nx=drag.srx+drag.srw-nw;
+    }
+  }
+
+  img.rx=Math.max(0,nx); img.ry=Math.max(0,ny);
+  img.rw=Math.max(MIN_R,nw); img.rh=Math.max(MIN_R,nh);
+}
+
+// ── Select ────────────────────────────────────────────────────────
+function selectImage(id){
+  if(S.selectedId!==null){
+    getEl(S.selectedId)?.classList.remove('active');
+    document.querySelector(`.image-item[data-id="${S.selectedId}"]`)?.classList.remove('selected');
+  }
+  S.selectedId=id;
+  if(id!==null){
+    getEl(id)?.classList.add('active');
+    document.querySelector(`.image-item[data-id="${id}"]`)?.classList.add('selected');
+    $('propPanel').style.display='block';
+    updatePropPanel();
+  } else {
+    $('propPanel').style.display='none';
+  }
+}
+
+ov.addEventListener('mousedown',e=>{ if(e.target===ov) selectImage(null); });
+
+// ── Property panel ────────────────────────────────────────────────
+// Props show values in PDF points (pt)
+function updatePropPanel(){
+  const img=S.images.get(S.selectedId); if(!img) return;
+  $('propX').value=rnd(img.rx*S.baseW);
+  $('propY').value=rnd(img.ry*S.baseH);
+  $('propW').value=rnd(img.rw*S.baseW);
+  $('propH').value=rnd(img.rh*S.baseH);
+  const op=rnd(img.opacity*100);
+  $('opacitySlider').value=op; $('opacityLabel').textContent=op+'%';
+}
+
+function onPropInput(){
+  const img=S.images.get(S.selectedId); if(!img) return;
+  img.rx=clamp((parseFloat($('propX').value)||0)/S.baseW, 0, 1);
+  img.ry=clamp((parseFloat($('propY').value)||0)/S.baseH, 0, 1);
+  img.rw=Math.max(5/S.baseW, (parseFloat($('propW').value)||5)/S.baseW);
+  img.rh=Math.max(5/S.baseH, (parseFloat($('propH').value)||5)/S.baseH);
+  syncEl(S.selectedId);
+}
+
+$('propX').addEventListener('input',onPropInput);
+$('propY').addEventListener('input',onPropInput);
+
+$('propW').addEventListener('input',()=>{
+  const img=S.images.get(S.selectedId); if(!img) return;
+  const nw=Math.max(5,(parseFloat($('propW').value)||5));
+  if($('lockAspect').checked){
+    const ratioH=(img.natW/img.natH)*(S.baseW/S.baseH);
+    img.rh=Math.max(5/S.baseH, (nw/S.baseW)/ratioH);
+    $('propH').value=rnd(img.rh*S.baseH);
+  }
+  img.rw=nw/S.baseW; syncEl(S.selectedId);
+});
+$('propH').addEventListener('input',()=>{
+  const img=S.images.get(S.selectedId); if(!img) return;
+  const nh=Math.max(5,(parseFloat($('propH').value)||5));
+  if($('lockAspect').checked){
+    const ratioH=(img.natW/img.natH)*(S.baseW/S.baseH);
+    img.rw=Math.max(5/S.baseW, (nh/S.baseH)*ratioH);
+    $('propW').value=rnd(img.rw*S.baseW);
+  }
+  img.rh=nh/S.baseH; syncEl(S.selectedId);
+});
+
+$('opacitySlider').addEventListener('input',()=>{
+  const img=S.images.get(S.selectedId); if(!img) return;
+  img.opacity=$('opacitySlider').value/100;
+  $('opacityLabel').textContent=$('opacitySlider').value+'%';
+  syncEl(S.selectedId);
+});
+
+$('deleteSelectedBtn').addEventListener('click',()=>{
+  if(S.selectedId!==null) deleteImage(S.selectedId);
+});
+
+// ── Add image ──────────────────────────────────────────────────────
+function addImageData(dataURL,name,natW,natH,dropRx,dropRy){
+  // default: fit within 50% of page, centred (or at drop point)
+  const ratioH=(natW/natH)*(S.baseW/S.baseH);
+  let rw=0.5, rh=rw/ratioH;
+  if(rh>0.5){ rh=0.5; rw=rh*ratioH; }
+  const rx=dropRx!==undefined ? clamp(dropRx-rw/2,0,1-rw) : (1-rw)/2;
+  const ry=dropRy!==undefined ? clamp(dropRy-rh/2,0,1-rh) : (1-rh)/2;
+
+  const id=S.nextId++;
+  const img={id,name,dataURL,natW,natH,page:S.currentPage,rx,ry,rw,rh,opacity:1.0,el:null};
+  S.images.set(id,img);
+  makePlacedEl(img);
+  selectImage(id);
+  updateSidebar();
+}
+
+function deleteImage(id){
+  getEl(id)?.remove();
+  S.images.delete(id);
+  if(S.selectedId===id){ S.selectedId=null; $('propPanel').style.display='none'; }
+  updateSidebar();
+}
+
+// ── Sidebar ───────────────────────────────────────────────────────
+function updateSidebar(){
+  const list=$('imageList'); list.innerHTML='';
+  if(S.images.size===0){ list.innerHTML='<p class="empty-msg">画像がありません</p>'; return; }
+  S.images.forEach(img=>{
+    const item=document.createElement('div');
+    item.className='image-item'+(img.id===S.selectedId?' selected':'');
+    item.dataset.id=img.id;
+    item.innerHTML=`<img src="${img.dataURL}">
+      <div class="image-item-info">
+        <div class="image-item-name">${img.name}</div>
+        <div class="image-item-page">ページ ${img.page}</div>
+      </div>
+      <button class="image-item-del" title="削除">✕</button>`;
+    item.addEventListener('click',e=>{
+      if(e.target.classList.contains('image-item-del')) return;
+      if(img.page!==S.currentPage){ S.currentPage=img.page; renderPage(); }
+      selectImage(img.id);
+    });
+    item.querySelector('.image-item-del').addEventListener('click',()=>deleteImage(img.id));
+    list.appendChild(item);
+  });
+}
+
+// ── PDF Drop ──────────────────────────────────────────────────────
+const pd=e=>{e.preventDefault();e.stopPropagation();};
+['dragenter','dragover','dragleave','drop'].forEach(ev=>dz.addEventListener(ev,pd));
+dz.addEventListener('dragenter',()=>dz.classList.add('drag-over'));
+dz.addEventListener('dragleave',()=>dz.classList.remove('drag-over'));
+dz.addEventListener('drop',e=>{
+  dz.classList.remove('drag-over');
+  const f=e.dataTransfer.files[0];
+  if(f?.type==='application/pdf') f.arrayBuffer().then(loadPDF);
+  else toast('PDFファイルをドロップしてください');
+});
+
+$('openPdfBtn').addEventListener('click',()=>$('pdfInput').click());
+dz.addEventListener('click',()=>$('pdfInput').click());
+$('pdfInput').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(f) f.arrayBuffer().then(loadPDF);
+  $('pdfInput').value='';
+});
+
+// ── Image Drop on viewport ────────────────────────────────────────
+['dragenter','dragover','dragleave','drop'].forEach(ev=>vp.addEventListener(ev,pd));
+
+vp.addEventListener('dragenter',e=>{
+  if(hasImgs(e.dataTransfer)) vp.classList.add('img-drag-over');
+});
+vp.addEventListener('dragleave',e=>{
+  if(!vp.contains(e.relatedTarget)) vp.classList.remove('img-drag-over');
+});
+vp.addEventListener('dragover',e=>{ if(hasImgs(e.dataTransfer)) e.dataTransfer.dropEffect='copy'; });
+vp.addEventListener('drop',e=>{
+  vp.classList.remove('img-drag-over');
+  const files=[...e.dataTransfer.files].filter(f=>f.type.startsWith('image/'));
+  if(!files.length) return;
+  const sr=stg.getBoundingClientRect();
+  files.forEach(f=>{
+    readImg(f,(dataURL,natW,natH)=>{
+      const dropRx=px2r(e.clientX-sr.left, S.baseW);
+      const dropRy=px2r(e.clientY-sr.top,  S.baseH);
+      addImageData(dataURL,f.name,natW,natH,dropRx,dropRy);
+    });
+  });
+});
+
+function hasImgs(dt){ return [...(dt.items||[])].some(i=>i.type.startsWith('image/')); }
+
+function readImg(file,cb){
+  const fr=new FileReader();
+  fr.onload=ev=>{
+    const i=new Image();
+    i.onload=()=>cb(ev.target.result,i.naturalWidth,i.naturalHeight);
+    i.src=ev.target.result;
+  };
+  fr.readAsDataURL(file);
+}
+
+$('addImgBtn').addEventListener('click',()=>$('imgInput').click());
+$('imgInput').addEventListener('change',e=>{
+  [...e.target.files].forEach(f=>readImg(f,(url,w,h)=>addImageData(url,f.name,w,h)));
+  $('imgInput').value='';
+});
+
+// ── Page nav ──────────────────────────────────────────────────────
+$('prevPage').addEventListener('click',()=>{
+  if(S.currentPage>1){ S.currentPage--; renderPage(); selectImage(null); }
+});
+$('nextPage').addEventListener('click',()=>{
+  if(S.currentPage<S.totalPages){ S.currentPage++; renderPage(); selectImage(null); }
+});
+
+// ── Keyboard ──────────────────────────────────────────────────────
+document.addEventListener('keydown',e=>{
+  if(!S.pdfDoc) return;
+  const inInput=['INPUT','TEXTAREA'].includes(e.target.tagName);
+  if(!inInput && S.selectedId!==null){
+    if(e.key==='Delete'||e.key==='Backspace'){ deleteImage(S.selectedId); return; }
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
+      e.preventDefault();
+      const img=S.images.get(S.selectedId);
+      const step=e.shiftKey?0.01:0.001;
+      if(e.key==='ArrowLeft')  img.rx=clamp(img.rx-step,0,1-img.rw);
+      if(e.key==='ArrowRight') img.rx=clamp(img.rx+step,0,1-img.rw);
+      if(e.key==='ArrowUp')    img.ry=clamp(img.ry-step,0,1-img.rh);
+      if(e.key==='ArrowDown')  img.ry=clamp(img.ry+step,0,1-img.rh);
+      syncEl(S.selectedId); updatePropPanel(); return;
+    }
+  }
+  if(!inInput&&e.altKey){
+    if(e.key==='ArrowRight'&&S.currentPage<S.totalPages){ S.currentPage++; renderPage(); selectImage(null); }
+    if(e.key==='ArrowLeft' &&S.currentPage>1)           { S.currentPage--; renderPage(); selectImage(null); }
+  }
+});
+
+// ── Export PDF ────────────────────────────────────────────────────
+$('exportBtn').addEventListener('click', exportPDF);
+
+async function exportPDF(){
+  if(!S.pdfRaw) return;
+  if(S.images.size===0){ toast('画像が配置されていません'); return; }
+  showLoad('PDFを生成中...');
+  try {
+    const {PDFDocument}=PDFLib;
+    const pdfDoc=await PDFDocument.load(S.pdfRaw);
+    const pages=pdfDoc.getPages();
+
+    // group by page
+    const byPage=new Map();
+    S.images.forEach(img=>{
+      if(!byPage.has(img.page)) byPage.set(img.page,[]);
+      byPage.get(img.page).push(img);
+    });
+
+    for(const [pageNum,imgs] of byPage){
+      const page=pages[pageNum-1]; if(!page) continue;
+      const {width:pdfW,height:pdfH}=page.getSize();
+
+      for(const img of imgs){
+        // ratio → PDF points
+        const ptX=img.rx*pdfW;
+        const ptW=img.rw*pdfW;
+        const ptH=img.rh*pdfH;
+        // PDF Y origin is bottom-left; our ry is from top
+        const ptY=pdfH - img.ry*pdfH - ptH;
+
+        const embedded=await embedImage(pdfDoc,img.dataURL);
+        page.drawImage(embedded,{x:ptX,y:ptY,width:ptW,height:ptH,opacity:img.opacity});
+      }
+    }
+
+    const bytes=await pdfDoc.save();
+    const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+    const a=document.createElement('a');
+    a.href=url; a.download='output.pdf'; a.click();
+    URL.revokeObjectURL(url);
+    toast('PDFをダウンロードしました ✓');
+  } catch(e){ console.error(e); toast('エラー: '+e.message); }
+  finally { hideLoad(); }
+}
+
+async function embedImage(pdfDoc,dataURL){
+  const mime=dataURL.split(';')[0].split(':')[1];
+  const b64=dataURL.split(',')[1];
+  const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  if(mime==='image/png') return pdfDoc.embedPng(bytes);
+  if(mime==='image/jpeg'||mime==='image/jpg') return pdfDoc.embedJpg(bytes);
+  // other formats (webp, gif, …) → convert to PNG via canvas
+  return pdfDoc.embedPng(await toPNG(dataURL));
+}
+
+function toPNG(dataURL){
+  return new Promise(res=>{
+    const img=new Image();
+    img.onload=()=>{
+      const c=document.createElement('canvas');
+      c.width=img.naturalWidth; c.height=img.naturalHeight;
+      c.getContext('2d').drawImage(img,0,0);
+      c.toBlob(b=>b.arrayBuffer().then(buf=>res(new Uint8Array(buf))),'image/png');
+    };
+    img.src=dataURL;
+  });
+}
+</script>
+</body>
+</html>
